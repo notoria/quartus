@@ -1,0 +1,63 @@
+halt
+
+put_variable Yn,Ai
+put_variable Xn,Ai
+put_value Yn,Ai
+put_value Xn,Ai
+put_unsafe_value Yn,Ai
+put_structure PI,Ai
+put_list Ai
+put_constant C,Ai
+
+get_variable Yn,Ai
+get_variable Xn,Ai
+get_value Yn,Ai
+get_value Xn,Ai
+get_structure PI,Ai
+get_list Ai
+get_constant C,Ai
+
+set_variable Yn
+set_variable Xn
+set_value Yn
+set_value Xn
+set_local_value Yn
+set_local_value Xn
+set_constant C
+set_void n
+
+unify_variable Yn
+unify_variable Xn
+unify_value Yn
+unify_value Xn
+unify_local_value Yn
+unify_local_value Xn
+unify_constant C
+unify_void n
+
+allocate NoP
+deallocate
+call PA,NoP
+execute PA
+return
+proceed
+
+try_me_else L'
+retry_me_else L'
+trust_me
+try L'
+retry L'
+trust L'
+
+switch_on_term N,Lv,Lc,Ll,Ls
+switch_on_constant N,table
+switch_on_structure N,table
+
+block
+neck
+get_level Yn
+get_level Xn
+set_level Yn
+set_level Xn
+down Yn
+down Xn

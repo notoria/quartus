@@ -1,0 +1,606 @@
+P   program pointer | program counter
+L   continuation program pointer | return address
+E   last environment
+B   last choice point | last backtrack point
+TR  top of trail
+H   top of heap
+S   structure pointer
+HB  heap backtrack point
+
+Yn  permanent variable (on environment)
+Xi  temporary variable (on registers)
+Ai  alternative name for Xi
+
+
+next
+    insn = CODE[P]
+    P = P + 1
+    jump insn
+
+halt
+
+put_variable Yn,Ai
+    idx = E + 3 + n
+    cell = <REF, <STACK, idx>>
+    STCK[idx] = cell
+    REGS[i] = cell
+    next
+put_variable Xn,Ai
+    cell = <REF, <HEAP, H>>
+    HEAP[H] = cell
+    H = H + 1
+    REGS[n] = cell
+    REGS[i] = cell
+    next
+put_value Yn,Ai
+    REGS[i] = STCK[E + 3 + n]
+    next
+put_value Xn,Ai
+    REGS[i] = REGS[n]
+    next
+put_unsafe_value Yn,Ai
+    addr0 = <STACK, E + 3 + n>
+    addr0, cell0 = deref(addr0)
+    if addr0 < <STACK, E> || *cell0 != <REF, _>
+        REGS[i] = *cell0
+    else
+        addr1 = <HEAP, H>
+        cell1 = <REF, addr1>
+        HEAP[H] = cell1
+        H = H + 1
+        %if !bind(addr0, addr1)  %0
+        %    backtrack()         %0
+        *cell0 = cell1          %1
+        trail(addr0)            %1
+        REGS[i] = cell1
+    next
+put_structure pi,Ai
+    REGS[i] = <STR, H>
+    HEAP[H] = <PI, pi>
+    H = H + 1
+    next
+put_list Ai
+    REGS[i] = <LIS, H>
+    next
+put_constant c,Ai
+    REGS[i] = <CON, c>
+    next
+
+get_variable Yn,Ai
+    idx = E + 3 + n
+    cell = REGS[i]
+    if E < B && cell != <CON, _>
+        trail(<STACK, idx>) % GC
+    STCK[idx] = cell
+    next
+get_variable Xn,Ai
+    REGS[n] = REGS[i]
+    next
+get_value Yn,Ai
+    idx = E + 3 + n
+    if !unify(<STACK, idx>, <REG, i>)
+        backtrack()
+    next
+get_value Xn,Ai
+    if !unify(<REG, n>, <REG, i>)
+        backtrack()
+    next
+get_structure pi,Ai
+    addr0 = <REG, i>
+    addr0, cell0 = deref(addr0)
+    case *cell0 of
+    <REF, _>    =>
+        %addr1 = <HEAP, H>       %0
+        cell1 = <STR, H + 1>
+        HEAP[H + 0] = cell1
+        HEAP[H + 1] = <PI, pi>
+        H = H + 2
+        %if !bind(addr0, addr1)  %0
+        %    backtrack()         %0
+        *cell0 = cell1          %1
+        trail(addr0)            %1
+        mode = write
+    <STR, j>    =>
+        if HEAP == <PI, pi>
+            S = j + 1
+            mode = read
+        else
+            backtrack()
+    _ =>
+        backtrack()
+    endc
+    next
+get_list Ai
+    addr0 = <REG, i>
+    addr0, cell0 = deref(addr0)
+    case *cell0 of
+    <REF, _>    =>
+        %addr1 = <HEAP, H>       %0
+        cell1 = <LIS, H + 1>
+        HEAP[H] = cell1
+        H = H + 1
+        %if !bind(addr0, addr1)  %0
+        %    backtrack()         %0
+        *cell0 = cell1          %1
+        trail(addr0)            %1
+        mode = write
+    <LIS, j>    =>
+        s = j
+        mode = read
+    _ =>
+        backtrack()
+    endc
+    next
+get_constant c,Ai
+    addr0 = <REG, i>
+    addr0, cell0 = deref(addr0)
+    case *cell0 of
+    <REF, _>    =>
+        *cell0 = <CON, c>
+        trail(addr0)
+    <CON, c0>   =>
+        if c != c0
+            backtrack()
+    _ =>
+        backtrack()
+    endc
+    next
+
+set_variable Yn
+    cell = <REF, <HEAP, H>>
+    HEAP[H] = cell
+    H = H + 1
+    idx = E + 3 + n
+    if E < B
+        trail(<STACK, idx>) % GC
+    STCK[idx] = cell
+    next
+set_variable Xn
+    cell = <REF, <HEAP, H>>
+    HEAP[H] = cell
+    H = H + 1
+    REGS[n] = cell
+    next
+set_value Yn
+    idx = E + 3 + n
+    HEAP[H] = STCK[idx]
+    H = H + 1
+    next
+set_value Xn
+    HEAP[H] = REGS[n]
+    H = H + 1
+    next
+set_local_value Yn
+    idx = E + 3 + n
+    addr0 = <STACK, idx>
+    addr0, cell0 = deref(addr0)
+    if addr0 < <HEAP, H> || *cell0 != <REF, _>
+        HEAP[H] = *cell0
+    else
+        addr1 = <HEAP, H>
+        cell1 = <REF, addr1>
+        HEAP[H] = cell1
+        %if !bind(addr0, addr1)  %0
+        %    backtrack()         %0
+        *cell0 = cell1          %1
+        trail(addr0)            %1
+    H = H + 1
+    next
+set_local_value Xn
+    addr0 = <REG, n>
+    addr0, cell0 = deref(addr0)
+    if addr0 < <HEAP, H> || *cell0 != <REF, _>
+        HEAP[H] = *cell0
+    else
+        addr1 = <HEAP, H>
+        cell1 = <REF, addr1>
+        HEAP[H] = cell1
+        %if !bind(addr0, addr1)  %0
+        %    backtrack()         %0
+        *cell0 = cell1          %1
+        trail(addr0)            %1
+    H = H + 1
+    next
+set_constant c
+    HEAP[H] = <CON, c>
+    H = H + 1
+    next
+set_void n
+    for _ in 0..n
+        HEAP[H] = <REF, <HEAP, H>>
+        H = H + 1
+    next
+
+unify_variable Yn
+    idx = E + 3 + n
+    case mode of
+    read    =>
+        cell = HEAP[S]
+        if E < B && cell != <CON, _>
+            trail(<STACK, idx>) % GC
+        STCK[idx] = cell
+    write   =>
+        cell = <REF, <HEAP, H>>
+        HEAP[H] = cell
+        H = H + 1
+        if E < B
+            trail(<STACK, idx>) % GC
+        STCK[idx] = cell
+    endc
+    S = S + 1
+    next
+unify_variable Xn
+    case mode of
+    read    =>
+        REGS[n] = HEAP[S]
+    write   =>
+        cell = <REF, <HEAP, H>>
+        HEAP[H] = cell
+        H = H + 1
+        REGS[n] = cell
+    endc
+    S = S + 1
+    next
+unify_value Yn
+    idx = E + 3 + n
+    addr0 = <STACK, idx>
+    case mode of
+    read    =>
+        if !unify(addr0, <HEAP, S>)
+            backtrack()
+    write   =>
+        addr0, cell0 = deref(addr0)
+        addr1 = <HEAP, H>
+        if (addr0 < addr1 && *cell0 == <REF, _>) || *cell0 == <CON, _>
+            HEAP[H] = *cell0
+            H = H + 1
+        else
+            cell1 = <REF, addr1>
+            HEAP[H] = cell1
+            H = H + 1
+            if !bind(addr0, addr1)
+                backtrack()
+    endc
+    S = S + 1
+    next
+unify_value Xn
+    addr0 = <REG, n>
+    case mode of
+    read    =>
+        if !unify(addr0, <HEAP, S>)
+            backtrack()
+    write   =>
+        %% Slow??
+        %addr0 = <REG, n>
+        %addr1 = <HEAP, H>
+        %cell1 = <REF, addr1>
+        %HEAP[H] = cell1
+        %H = H + 1
+        %if !bind(addr0, addr1)
+        %    backtrack()
+        addr0, cell0 = deref(addr0)
+        addr1 = <HEAP, H>
+        if (addr0 < addr1 && *cell0 == <REF, _>) || *cell0 == <CON, _>
+            HEAP[H] = *cell0
+            H = H + 1
+        else
+            cell1 = <REF, addr1>
+            HEAP[H] = cell1
+            H = H + 1
+            if !bind(addr0, addr1)
+                backtrack()
+    endc
+    S = S + 1
+    next
+unify_local_value Yn
+    idx = E + 3 + n
+    addr0 = <STACK, idx>
+    case mode of
+    read    =>
+        if !unify(addr0, <HEAP, S>)
+            backtrack()
+    write   =>
+        addr0, cell0 = deref(addr0)
+        addr1 = <HEAP, H>
+        if (addr0 < addr1 && *cell0 == <REF, _>) || *cell0 == <CON, _>
+            HEAP[H] = *cell0
+            H = H + 1
+        else
+            cell1 = <REF, addr1>
+            HEAP[H] = cell1
+            H = H + 1
+            if !bind(addr0, addr1)
+                backtrack()
+    endc
+    S = S + 1
+    next
+unify_local_value Xn
+    addr0 = <REG, n>
+    case mode of
+    read    =>
+        if !unify(addr0, <HEAP, S>)
+            backtrack()
+    write   =>
+        addr0, cell0 = deref(addr0)
+        addr1 = <HEAP, H>
+        if (addr0 < addr1 && *cell0 == <REF, _>) || *cell0 == <CON, _>
+            HEAP[H] = *cell0
+            H = H + 1
+        else
+            cell1 = <REF, addr1>
+            HEAP[H] = cell1
+            H = H + 1
+            if !bind(addr0, addr1)
+                backtrack()
+    endc
+    S = S + 1
+    next
+unify_constant c
+    case mode of
+    read    =>
+        addr0, cell0 = deref(<HEAP, S>)
+        case *cell0 of
+        <REF, _>    =>
+            *cell0 = <CON, c>
+            trail(addr0)
+        <CON, c0>    =>
+            if c != c0
+                backtrack()
+        _   =>
+            backtrack()
+        endc
+    write   =>
+        HEAP[H] = <CON, c>
+        H = H + 1
+    endc
+    S = S + 1
+    next
+unify_void n
+    case mode of
+    read    =>
+        S = S + n
+    write   =>
+        for _ in 0..n
+            HEAP[H] = <REF, <HEAP, H>>
+            H = H + 1
+    endc
+    next
+
+allocate NoP
+    if E > B
+        e = E + @STCK[E + 2] + 3
+    if E < B
+        e = B + 1 + @STCK[B + 0] + 7
+    if E == B
+        e = 0
+    STCK[e] = <CON, <ATOM, 'E'>>
+    e = e + 1
+    STCK[e + 0] = <CON, <INT, E>>
+    STCK[e + 1] = <CON, <INT, L>>
+    STCK[e + 2] = <CON, <INT, NoP>>
+    for i in 0..NoP
+        STCK[e + 3 + i] = <REF, <STACK, e + 3 + i>>
+    E = e
+    next
+deallocate
+    L = @STCK[E + 1]
+    E = @STCK[E + 0]
+    next
+call PA,NoP
+    if E > B
+        STCK[E + 2] = <CON, <INT, NoP>>
+    L = P
+    noa = arity(PA)
+    case address(PA) of
+    <Some, p>   =>
+        P = p
+    <None>      =>
+        backtrack()
+    endc
+    next
+execute PA
+    noa = arity(PA)
+    case address(PA) of
+    <Some, p>   =>
+        P = p
+    <None>      =>
+        backtrack()
+    endc
+    next
+return
+    backtrack()
+proceed
+    P = L
+    next
+
+try_me_else L'
+    if E > B
+        b = E + @STCK[E + 2] + 3
+    if E < B
+        b = B + 1 + @STCK[B + 0] + 7
+    if E == B
+        b = 0
+    STCK[b] = <CON, <ATOM, 'B'>>
+    b = b + 1
+    STCK[B + 0] = noa
+    for i in 0..noa
+        STCK[b + 1 + i] = REGS[i]
+    STCK[b + 1 + noa + 0] = <CON, <INT, E>>
+    STCK[b + 1 + noa + 1] = <CON, <INT, L>>
+    STCK[b + 1 + noa + 2] = <CON, <INT, B>>
+    STCK[b + 1 + noa + 3] = <CON, <INT, P - 1 + L'>>
+    STCK[b + 1 + noa + 4] = <CON, <INT, TR>>
+    STCK[b + 1 + noa + 5] = <REF, <HEAP, H>>
+    STCK[b + 1 + noa + 6] = <CON, <INT, B0>>
+    HB = H
+    B = b
+    next
+retry_me_else L'
+    noa = @STCK[B + 0]
+    for i in 0..noa
+        REGS[i] = STCK[B + 1 + i]
+    E = @STCK[B + 1 + noa + 0]
+    L = @STCK[B + 1 + noa + 1]
+    % skip B
+    STCK[B + 1 + noa + 3] = <CON, <INT, P - 1 + L'>>
+    tr = @STCK[B + 1 + noa + 4]
+    unwind_trail(tr, TR)
+    TR = tr
+    H = @STCK[B + 1 + noa + 5]
+    HB = H
+    next
+trust_me
+    noa = @STCK[B + 0]
+    for i in 0..noa
+        REGS[i] = STCK[B + 1 + i]
+    E = @STCK[B + 1 + noa + 0]
+    L = @STCK[B + 1 + noa + 1]
+    b = @STCK[B + 1 + noa + 2]
+    % skip l'
+    tr = @STCK[B + 1 + noa + 4]
+    unwind_trail(tr, TR)
+    TR = tr
+    H = @STCK[B + 1 + noa + 5]
+    B = b
+    if B == 0
+        HB = 0
+    else
+        HB = @STCK[B + 1 + @STCK[B + 0] + 5]
+    next
+try L'
+    if E > B
+        b = E + @STCK[E + 2] + 3
+    if E < B
+        b = B + 1 + @STCK[B + 0] + 7
+    if E == B
+        b = 0
+    STCK[b] = <CON, <ATOM, 'B'>>
+    b = b + 1
+    STCK[B + 0] = noa
+    for i in 0..noa
+        STCK[b + 1 + i] = REGS[i]
+    STCK[b + 1 + noa + 0] = <CON, <INT, E>>
+    STCK[b + 1 + noa + 1] = <CON, <INT, L>>
+    STCK[b + 1 + noa + 2] = <CON, <INT, B>>
+    STCK[b + 1 + noa + 3] = <CON, <INT, P>>
+    STCK[b + 1 + noa + 4] = <CON, <INT, TR>>
+    STCK[b + 1 + noa + 5] = <REF, <HEAP, H>>
+    STCK[b + 1 + noa + 6] = <CON, <INT, B0>>
+    HB = H
+    B = b
+    P = P + L' - 1
+    next
+retry L'
+    noa = @STCK[B + 0]
+    for i in 0..noa
+        REGS[i] = STCK[B + 1 + i]
+    E = @STCK[B + 1 + noa + 0]
+    L = @STCK[B + 1 + noa + 1]
+    % skip B
+    STCK[B + 1 + noa + 3] = <CON, <INT, P>>
+    tr = @STCK[B + 1 + noa + 4]
+    unwind_trail(tr, TR)
+    TR = tr
+    H = @STCK[B + 1 + noa + 5]
+    HB = H
+    P = P + L' - 1
+    next
+trust L'
+    noa = @STCK[B + 0]
+    for i in 0..noa
+        REGS[i] = STCK[B + 1 + i]
+    E = @STCK[B + 1 + noa + 0]
+    L = @STCK[B + 1 + noa + 1]
+    b = @STCK[B + 1 + noa + 2]
+    % skip P
+    tr = @STCK[B + 1 + noa + 4]
+    unwind_trail(tr, TR)
+    TR = tr
+    H = @STCK[B + 1 + noa + 5]
+    B = b
+    if B == 0
+        HB = 0
+    else
+        HB = @STCK[B + 1 + @STCK[B + 0] + 5]
+    next
+
+switch_on_term n,Lv,Lc,Ll,Ls
+    _, cell = deref(<REG, n>)
+    case *cell of
+    <REF, _>    =>
+        l = Lv
+    <CON, _>    =>
+        l = Lc
+    <LIS, _>    =>
+        l = Ll
+    <STR, _>    =>
+        l = Ls
+    endc
+    if l == 0
+        backtrack()
+    P = P + l - 1
+    next
+switch_on_constant N,table
+    _, cell = deref(<REG, n>)
+    <CON, c> = cell % More details needed
+    if c not in table
+        backtrack()
+    l = table[c]
+    P = P + l - 1
+    next
+switch_on_structure N,table
+    _, cell = deref(<REG, n>)
+    <PI, pi> = cell % More details needed
+    if pi not in table
+        backtrack()
+    l = table[pi]
+    P = P + l - 1
+    next
+
+block
+    B0 = B
+    next
+neck
+    if B > B0
+        B = B0
+        if B == 0
+            HB = 0
+        else
+            HB = @STCK[B + 1 + @STCK[B + 0] + 5]
+        tidy_trail()
+    next
+get_level Yn
+    idx = E + 3 + n
+    STCK[idx] = <CON, <INT, B0>>
+    next
+get_level Xn
+    REGS[n] = <CON, <INT, B0>>
+    next
+set_level Yn
+    idx = E + 3 + n
+    B0 = @STCK[idx]
+    next
+set_level Xn
+    B0 = @REGS[n]
+    next
+down Yn
+    idx = E + 3 + n
+    b0 = @STCK[idx]
+    if B > b0
+        B = b0
+        if B == 0
+            HB = 0
+        else
+            HB = @STCK[B + 1 + @STCK[B + 0] + 5]
+        tidy_trail()
+    next
+down Xn
+    b0 = @REGS[n]
+    if B > b0
+        B = b0
+        if B == 0
+            HB = 0
+        else
+            HB = @STCK[B + 1 + @STCK[B + 0] + 5]
+        tidy_trail()
+    next

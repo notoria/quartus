@@ -1,0 +1,1 @@
+cargo install --path application/ordines --features=prolog_machine/memory,num,cell64,native
